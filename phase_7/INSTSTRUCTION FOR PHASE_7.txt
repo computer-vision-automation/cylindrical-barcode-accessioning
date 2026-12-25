@@ -1,0 +1,32 @@
+INSTSTRUCTION FOR PHASE_7
+1->Calibration(getting the test-tube area)
+   cmd:
+       python two_mirror_calibration_180mm.py --help
+                         or
+       python two_mirror_calibration_180mm.py sample\img.jpg --mode edge --out-dir sample\calibration_img
+            [img.jpg is in a folder named sample]
+       - Press 1 - select left mirror edges.
+       - Right click on each edge at a distance [2 for each edge]
+       - Press 2 - select right mirror edges.
+       - Right click on each edge at a distance [2 for each edge]
+       - Press 3 - select middle tube.
+       - Press M - select the right most reference line for left mirror and vise versa.   
+       - Press T - select the middle point of test-tube on the mirror  
+       - Press S - save.
+       - Press Q - quit.
+       
+       
+       results:-
+                  explorer sample\calibration_img\img
+2->Open angular measurements
+   cmd:
+       start "" "Individual_180mm\Individual\results\summary.csv"
+3->Open rotation accuracy graph
+   cmd:
+       start "" "Individual_180mm\Individual\results\rotation.png"
+4->Open individual edge detection samples
+   cmd:
+       start "" "Individual_180mm\Individual\results\samples.csv"
+
+
+*The script automatically performs edge refinement, angular calculation, visualization and CSV generation using the existing review.csv.

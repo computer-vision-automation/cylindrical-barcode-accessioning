@@ -1,0 +1,12 @@
+if you wanna use the earlier calibrated files to rerun the code here is the cmds
+cmd:
+    cd /d "D:\tech\cylindrical-barcode-accessioning\New folder"
+
+    call "..\phase_7\angular_reconstruction\.venv\Scripts\activate.bat"
+
+    start "" "Individual_180mm\Individual\results\rotation.png"
+
+    start "" "Individual_180mm\Individual\results\summary.csv"
+
+    start "" "Individual_180mm\Individual\results\samples.csv"
+    

@@ -1,0 +1,21 @@
+Nominal camera-frame diagnostics; physical accuracy unverified.
+Silhouette comparison: predicted and approximate visually observed columns at label height.
+0 left: {'predicted_silhouette_px': [87, 214], 'observed_silhouette_px_approx': [27, 146], 'silhouette_residual_px': [60, 68], 'corner_residual_px': np.float64(4.614064344208513e-05)}
+0 right: {'predicted_silhouette_px': [85, 212], 'observed_silhouette_px_approx': [78, 199], 'silhouette_residual_px': [7, 13], 'corner_residual_px': np.float64(7.579103542156707e-05)}
+02 left: {'predicted_silhouette_px': [87, 214], 'observed_silhouette_px_approx': [34, 159], 'silhouette_residual_px': [53, 55], 'corner_residual_px': np.float64(2.9356788013349765e-05)}
+02 right: {'predicted_silhouette_px': [85, 212], 'observed_silhouette_px_approx': [89, 206], 'silhouette_residual_px': [-4, 6], 'corner_residual_px': np.float64(0.00010737890508716666)}
+90 left: {'predicted_silhouette_px': [87, 214], 'observed_silhouette_px_approx': [31, 153], 'silhouette_residual_px': [56, 61], 'corner_residual_px': np.float64(4.910422090832984e-05)}
+90 right: {'predicted_silhouette_px': [85, 212], 'observed_silhouette_px_approx': [83, 201], 'silhouette_residual_px': [2, 11], 'corner_residual_px': np.float64(8.717975868215426e-05)}
+180 left: {'predicted_silhouette_px': [87, 214], 'observed_silhouette_px_approx': [36, 143], 'silhouette_residual_px': [51, 71], 'corner_residual_px': np.float64(4.205910339022422e-05)}
+180 right: {'predicted_silhouette_px': [85, 212], 'observed_silhouette_px_approx': [76, 198], 'silhouette_residual_px': [9, 14], 'corner_residual_px': np.float64(9.859791246521275e-05)}
+360 left: {'predicted_silhouette_px': [87, 214], 'observed_silhouette_px_approx': [33, 151], 'silhouette_residual_px': [54, 63], 'corner_residual_px': np.float64(4.737376391441925e-05)}
+360 right: {'predicted_silhouette_px': [85, 212], 'observed_silhouette_px_approx': [84, 199], 'silhouette_residual_px': [1, 13], 'corner_residual_px': np.float64(9.832404062728209e-05)}
+Camera frame +Y forward, +X right. Orange defines object zero; alignment with camera zero needs independent verification per pose. No per-mirror offsets.
+Each raw gradient inlier maps through inverse H to original pixels. Across glass use 30*u/(W-1); reverse the hinge distance on left. For unit normal n reflect camera C to V=C-2n((C-M) dot n). From glass P trace d=unit(P-V). The nearest positive entry solves |P+t*d-O|^2=R^2. Clockwise angle = atan2(hit.x-O.x,hit.y-O.y).
+Intervals connect two local limits of one visually contiguous patch. Cyan denotes a visibility limit, not a named edge. Coverage complement is outside observed barcode; it includes non-barcode surface. Unresolved intervals stay null. Empty intervals denote a visually blank view. No union across captures.
+Scenario shifts in JSON are one-at-a-time stress tests, not error bars. Row spread reflects edge variation. Homography residual measures self-consistency. Quantitative accuracy requires independent measured camera, mirror endpoints, tube pose/radius, silhouette and known marker validation; lens distortion, mirror glass offset, nonvertical axes and occlusion are unmodelled.
+0: nominal orange=None, green=305.04087240230206, span=None; intervals=None
+02: nominal orange=None, green=279.66172601283637, span=None; intervals=None
+90: nominal orange=None, green=127.48520553682545, span=None; intervals=None
+180: nominal orange=194.55980759413393, green=None, span=None; intervals=None
+360: nominal orange=None, green=None, span=None; intervals={'left_only': [], 'right_only': [[73.7, 99.4]], 'overlap': [], 'combined': [[73.7, 99.4]], 'outside_observed_barcode': [[0.0, 73.7], [99.4, 360.0]]}

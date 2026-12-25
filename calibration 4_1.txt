@@ -1,0 +1,48 @@
+calibration 4_1
+python -u .\two_mirror_calibration_v4_1_with_middle_tube.py ".\samples\111.jpg" `
+  --mode edge `
+  --width-mm 100 `
+  --height-mm 150 `
+  --px-per-mm 10 `
+  --out-dir ".\calibration_output_v4_1_new"
+detect and decode 
+python -u .\virtual_barcode_bridge_v5.py `
+  --samples-root ".\calibration_output_v4_1_new" `
+  --samples 111 222 `
+  --decoder ".\auto_decode.py" `
+  --out ".\bridge_outputs_v5" `
+  --top 8 `
+  --min-score 0.30
+pixels 
+@'
+import cv2
+import numpy as np
+from pathlib import Path
+
+folder = Path(r".\bridge_outputs_v4\111")
+files = sorted(folder.glob("left_candidate_*_profile.png"))
+
+if not files:
+    print("No V4 profile image found.")
+    raise SystemExit(1)
+
+path = files[0]
+img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+
+print("File:", path.name)
+print("Dimensions:", img.shape)
+print("Minimum:", int(img.min()))
+print("Maximum:", int(img.max()))
+
+row = img[img.shape[0] // 2, :]
+
+print("\nGrayscale values (first 100 pixels):")
+print(row[:100].tolist())
+
+binary = np.where(row >= 128, 255, 0).astype(np.uint8)
+
+print("\nBlack/white values (first 100 pixels):")
+print(binary[:100].tolist())
+
+print("\n0 = BLACK | 255 = WHITE")
+'@ | python -

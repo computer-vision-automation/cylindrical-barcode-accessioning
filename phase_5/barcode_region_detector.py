@@ -41,9 +41,6 @@ import cv2
 import numpy as np
 
 MIRROR_W_MM, MIRROR_H_MM, PX_PER_MM = 100.0, 150.0, 10.0
-EXTENT_MIN_CONTRAST = 0.33  # set by --extent-contrast
-MAX_HINGE_MM, MIN_HINGE_MM = 93.5, 10.0  # outer glass post / hinge zone: a tube cannot be here
-DEBUG = False               # set by --debug
 
 
 # ----------------------------------------------------------------- calibration
@@ -58,27 +55,20 @@ def load_calibration(path):
         cal["height_mm"] = float(d.get("mirror_visible_glass_mm", {}).get("height", MIRROR_H_MM))
         for s in ("left", "right"):
             m = d["mirrors"][s]
-            cal[s] = {"H": np.array(m.get("homography_photo_to_rectified"), float),
-                      "corners": np.array(m.get("corners_photo_px_TL_TR_BR_BL"), float)}
+            cal[s] = {"H": np.array(m["homography_photo_to_rectified"], float),
+                      "corners": np.array(m["corners_photo_px_TL_TR_BR_BL"], float)}
     else:  # mirror_homographies.json
         cal["width_mm"] = float(d.get("mirror_width_mm", MIRROR_W_MM))
         cal["height_mm"] = float(d.get("mirror_height_mm", MIRROR_H_MM))
         for s in ("left", "right"):
             cal[s] = {"H": np.array(d[f"{s}_photo_to_rectified"], float),
                       "corners": np.array(d[f"{s}_corners_photo_px"], float)}
-    ow, oh = int(round(cal["width_mm"] * cal["px_per_mm"])), int(round(cal["height_mm"] * cal["px_per_mm"]))
     for sd in ("left", "right"):
         H = np.asarray(cal[sd]["H"], float)
-        if H.size == 9:
-            cal[sd]["H"] = H.reshape(3, 3)
-            continue
-        C = np.asarray(cal[sd]["corners"], float)
-        if C.shape != (4, 2):
-            raise ValueError(f"{sd} mirror in {path} has no homography and no corners. "
-                             "Re-run calibration and rectify BOTH mirrors before pressing S.")
-        dst = np.array([[0, 0], [ow - 1, 0], [ow - 1, oh - 1], [0, oh - 1]], np.float32)
-        cal[sd]["H"] = cv2.getPerspectiveTransform(C.astype(np.float32), dst).astype(float)
-        print(f"NOTE: {sd} homography missing in {path}; rebuilt from saved mirror corners.")
+        if H.size != 9:
+            raise ValueError(f"{sd} homography in {path} has shape {H.shape}, expected 3x3. "
+                             "Re-save the calibration or send me this JSON.")
+        cal[sd]["H"] = H.reshape(3, 3)
     cal["out_size"] = (int(round(cal["width_mm"] * cal["px_per_mm"])),
                        int(round(cal["height_mm"] * cal["px_per_mm"])))
     return cal
@@ -265,21 +255,6 @@ def refine_with_extent(rect, regions, ignore_below_px=None):
     except Exception:
         return regions
     cands = be.find_barcodes(rect, ignore_below_px)
-    # second pass on a CLAHE-enhanced + lightly sharpened copy: narrow, foreshortened barcodes
-    # are sensitive to blur, and a single pass can miss them
-    g = cv2.cvtColor(rect, cv2.COLOR_BGR2GRAY) if rect.ndim == 3 else rect
-    enh = cv2.createCLAHE(2.0, (8, 8)).apply(g)
-    enh = cv2.addWeighted(enh, 1.6, cv2.GaussianBlur(enh, (0, 0), 2), -0.6, 0)
-    cands = cands + be.find_barcodes(cv2.cvtColor(enh, cv2.COLOR_GRAY2BGR), ignore_below_px)
-    cands.sort(key=lambda c: -c["score"])
-    kept = []
-    for c in cands:
-        if all(_iou(c["box_xywh"], k["box_xywh"]) < 0.3 for k in kept):
-            kept.append(c)
-    cands = kept
-    if DEBUG:
-        for c in cands:
-            print("   extent cand", c["box_xywh"], "score", c["score"], "contrast(enh)", c["features"]["contrast"], "contrast(orig)", round(c.get("orig_contrast", -1), 3))
     out = []
     for r in regions:
         sx, sy, sw, sh = r["box"]
@@ -294,62 +269,7 @@ def refine_with_extent(rect, regions, ignore_below_px=None):
                      score=max(r["score"], best["score"]), extent_features=best["features"],
                      seed_box=r["box"])
         out.append(r)
-    for c in cands:  # contrast measured on the ORIGINAL image (enhanced copy inflates it)
-        x, y, w, h = c["box_xywh"]
-        roi = g[max(0, y):y + h, max(0, x):x + w]
-        c["orig_contrast"] = float(np.clip((np.percentile(roi, 90) - np.percentile(roi, 10)) / 110.0, 0, 1)) if roi.size else 0.0
-    out = _nms(out)  # seeds that grew into the same box collapse to one
-    # Extent-only hits: narrow/foreshortened barcodes that OpenCV cannot seed. Require a
-    # confident score AND high bar contrast (separates labels from frames/edges).
-    for c in cands:
-        f = c["features"]
-        if c["score"] >= 0.6 and c["orig_contrast"] >= EXTENT_MIN_CONTRAST and c["box_xywh"][3] >= 80 and c["n_bars"] >= 8 and c["box_xywh"][0] > 15 and c["box_xywh"][0] + c["box_xywh"][2] < rect.shape[1] - 15 and all(_iou(c["box_xywh"], o["box"]) < 0.3 for o in out):
-            out.append({"box": tuple(c["box_xywh"]), "score": c["score"], "method": "extent_only",
-                        "orientation": c["bar_axis"], "transitions_per_row": None,
-                        "extent_features": f})
-    keep = [o for o in out if o["method"] != "extent_only"]
-    return keep + _merge_stacked([o for o in out if o["method"] == "extent_only"])
-
-
-def _merge_stacked(regs):
-    """Union boxes that share the same x-range and touch/overlap vertically (pieces of one barcode)."""
-    regs = sorted(regs, key=lambda r: r["box"][1])
-    merged = []
-    for r in regs:
-        x, y, w, h = r["box"]
-        for m in merged:
-            mx, my, mw, mh = m["box"]
-            xo = min(x + w, mx + mw) - max(x, mx)
-            if xo >= 0.8 * min(w, mw) and y <= my + mh + 20:
-                nx, ny = min(x, mx), min(y, my)
-                m["box"] = (nx, ny, max(x + w, mx + mw) - nx, max(y + h, my + mh) - ny)
-                m["score"] = max(m["score"], r["score"])
-                break
-        else:
-            merged.append(dict(r))
-    return merged
-
-
-MIN_PURITY = 0.0  # set by --min-purity (off by default: too strict for small/soft tubes)
-
-
-def row_purity(gray_box, orientation="unknown"):
-    """Barcode rows (or columns) are all-dark or all-light across the label; text rows are only
-    partly dark. 1.0 = perfectly barcode-like. Measured ~0.5-0.7 for barcodes, ~0.3-0.45 for text."""
-    if gray_box.ndim == 3:
-        gray_box = cv2.cvtColor(gray_box, cv2.COLOR_BGR2GRAY)
-    if gray_box.size < 50:
-        return 0.0
-    def one(g):
-        g = cv2.GaussianBlur(g, (3, 3), 0)
-        t, _ = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        frac = (g < t).astype(float).mean(axis=1)
-        return float(np.mean(np.abs(2 * frac - 1)))
-    if "vertical" in orientation:
-        return one(gray_box.T.copy())
-    if "horizontal" in orientation:
-        return one(gray_box)
-    return max(one(gray_box), one(gray_box.T.copy()))
+    return _nms(out)  # seeds that grew into the same box collapse to one
 
 
 def detect_mirror(img, cal, side, border_mm=2.0, ignore_below_mm=None):
@@ -369,16 +289,10 @@ def detect_mirror(img, cal, side, border_mm=2.0, ignore_below_mm=None):
             near, far = wmm - x_mm1, wmm - x_mm0
         else:                   # hinge edge = LEFT edge of rectified right mirror
             near, far = x_mm0, x_mm1
-        if far > MAX_HINGE_MM or near < MIN_HINGE_MM:
-            continue  # white holder post at the outer glass edge, or the hinge zone
-        pur = row_purity(rect[y:y + h, x:x + w], r["orientation"])
-        if pur < MIN_PURITY:
-            continue  # printed text / edges: rows only partly dark
         dets.append({
             "view": side, "score": round(r["score"], 3), "method": r["method"],
             "orientation": r["orientation"],
             "transitions_per_row": r["transitions_per_row"],
-            "row_purity": round(pur, 2),
             "extent_features": r.get("extent_features"),
             "box_rectified_px": [int(x), int(y), int(w), int(h)],
             "box_rectified_mm": [round(x / ppm, 2), round(y / ppm, 2),
@@ -399,11 +313,7 @@ def detect_direct(img, roi):
     dets = []
     for r in regions:
         x, y, w, h = r["box"]
-        pur = row_purity(sub[y:y + h, x:x + w], r["orientation"])
-        if pur < MIN_PURITY:
-            continue
         dets.append({
-            "row_purity": round(pur, 2),
             "view": "direct", "score": round(r["score"], 3), "method": r["method"],
             "orientation": r["orientation"],
             "transitions_per_row": r["transitions_per_row"],
@@ -437,7 +347,7 @@ def annotate(img, cal, all_dets, direct_roi):
 
 
 def run(image_path, calib_path=None, out_dir="detections", direct_roi=None,
-        decode=True, margin_px=40, min_score=0.5, ignore_below_mm=None, top_per_view=1):
+        decode=True, margin_px=40, min_score=0.5, ignore_below_mm=None):
     img = cv2.imread(image_path)
     if img is None:
         raise FileNotFoundError(image_path)
@@ -465,21 +375,8 @@ def run(image_path, calib_path=None, out_dir="detections", direct_roi=None,
         d["decode_attempts"] = try_decode(crop) if decode else []
     dets = [d for d in dets if d["score"] >= min_score]
     dets.sort(key=lambda d: -d["score"])
-    if top_per_view:  # keep only the strongest region(s) per view: one interval per mirror
-        seen, kept = {}, []
-        for d in dets:
-            seen[d["view"]] = seen.get(d["view"], 0) + 1
-            if seen[d["view"]] <= top_per_view:
-                kept.append(d)
-        dets = kept
 
-    geo = None
-    if cal is not None:
-        L, R = cal["left"]["corners"], cal["right"]["corners"]
-        geo = {"axis_x_px": round(float(((L[1][0] + L[2][0]) / 2 + (R[0][0] + R[3][0]) / 2) / 2), 1),
-               "edge_height_px": round(float(((L[2][1] - L[1][1]) + (R[3][1] - R[0][1])) / 2), 1),
-               "note": "tube axis assumed on the hinge line; glass edge height is 150 mm"}
-    result = {"direct_geometry": geo, "image": image_path, "image_size_px": [img.shape[1], img.shape[0]],
+    result = {"image": image_path, "image_size_px": [img.shape[1], img.shape[0]],
               "calibration": calib_path, "direct_roi_px": list(roi),
               "score_note": "Heuristic proposal score 0..1. NOT a calibrated probability.",
               "detections": dets}
@@ -495,25 +392,12 @@ def main():
     ap.add_argument("--calib", help="calibration_record_N.json or mirror_homographies.json")
     ap.add_argument("--out-dir", default="detections")
     ap.add_argument("--direct-roi", nargs=4, type=int, metavar=("X", "Y", "W", "H"))
-    ap.add_argument("--ignore-below-mm", type=float, default=124.0,
-                    help="rig setting: ignore mirror regions lower than this y (mm from top) = ruler band; 0 disables")
-    ap.add_argument("--extent-contrast", type=float, default=0.33,
-                    help="min bar contrast for extent-only hits; lower finds fainter barcodes but admits frames")
-    ap.add_argument("--debug", action="store_true", help="print extent-finder candidates per mirror")
-    ap.add_argument("--top-per-view", type=int, default=1, help="max regions kept per view (0 = keep all)")
-    ap.add_argument("--max-hinge-mm", type=float, default=93.5, help="ignore mirror regions farther than this from the hinge edge (outer post)")
-    ap.add_argument("--min-purity", type=float, default=0.0, help="min row purity (barcode-vs-text gate); 0 disables")
+    ap.add_argument("--ignore-below-mm", type=float, help="ignore mirror regions lower than this y (mm from top), e.g. ruler")
     ap.add_argument("--no-decode", action="store_true")
     ap.add_argument("--min-score", type=float, default=0.5, help="drop weak proposals (heuristic score)")
     a = ap.parse_args()
-    global EXTENT_MIN_CONTRAST, DEBUG, MAX_HINGE_MM, MIN_PURITY
-    MIN_PURITY = a.min_purity
-    MAX_HINGE_MM = a.max_hinge_mm
-    DEBUG = a.debug
-    EXTENT_MIN_CONTRAST = a.extent_contrast
     res = run(a.image, a.calib, a.out_dir, tuple(a.direct_roi) if a.direct_roi else None,
-              not a.no_decode, min_score=a.min_score,
-              ignore_below_mm=a.ignore_below_mm or None, top_per_view=a.top_per_view)
+              not a.no_decode, min_score=a.min_score, ignore_below_mm=a.ignore_below_mm)
     print(f"{len(res['detections'])} candidate region(s)")
     for i, d in enumerate(res["detections"]):
         extra = ""
@@ -521,7 +405,6 @@ def main():
             h = d["hinge_edge_distance_mm"]
             extra = f" hinge-edge near/far/centre = {h['near']}/{h['far']}/{h['centre']} mm"
         dec = d["decode_attempts"][0]["text"] if d["decode_attempts"] else "-"
-        extra += f" purity={d.get('row_purity', '-')}"
         print(f"  [{i}] {d['view']:6s} score={d['score']:.2f} {d['orientation']}{extra} decoded={dec}")
     print(f"Saved to {a.out_dir}/")
 

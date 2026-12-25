@@ -1,0 +1,9 @@
+Camera frame +Y forward, +X right. Orange defines object zero; alignment with camera zero needs independent verification per pose. No per-mirror offsets.
+Each raw gradient inlier maps through inverse H to original pixels. Across glass use 30*u/(W-1); reverse the hinge distance on left. For unit normal n reflect camera C to V=C-2n((C-M) dot n). From glass P trace d=unit(P-V). The nearest positive entry solves |P+t*d-O|^2=R^2. Clockwise angle = atan2(hit.x-O.x,hit.y-O.y).
+Intervals connect two local limits of one visually contiguous patch. Cyan denotes a visibility limit, not a named edge. Coverage complement is outside observed barcode; it includes non-barcode surface. Unresolved intervals stay null. Empty intervals denote a visually blank view. No union across captures.
+Scenario shifts in JSON are one-at-a-time stress tests, not error bars. Row spread reflects edge variation. Homography residual measures self-consistency. Quantitative accuracy requires independent measured camera, mirror endpoints, tube pose/radius, silhouette and known marker validation; lens distortion, mirror glass offset, nonvertical axes and occlusion are unmodelled.
+0: nominal orange=None, green=305.04087240230206, span=None; intervals=None
+02: nominal orange=None, green=279.66172601283637, span=None; intervals=None
+90: nominal orange=None, green=127.48520553682545, span=None; intervals=None
+180: nominal orange=194.55980759413393, green=None, span=None; intervals=None
+360: nominal orange=None, green=None, span=None; intervals={'left_only': [], 'right_only': [[73.7, 99.4]], 'overlap': [], 'combined': [[73.7, 99.4]], 'outside_observed_barcode': [[0.0, 73.7], [99.4, 360.0]]}
